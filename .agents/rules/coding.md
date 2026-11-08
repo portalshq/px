@@ -9,3 +9,8 @@ Validate values at creation and at trust boundaries (untrusted input, network/en
 Emptiness is domain-defined: allow empty collections/strings where zero/blank is a valid answer (prefer `[]` over null); require non-empty only where empty is meaningless, enforced by throwing at creation. Never use `""` to mean missing — normalize blank to `undefined` for optional fields at the boundary.
 
 A trust domain is defined by producer control — every path to a value passes its validator — not by file, component, or app; boundaries are untrusted input, I/O, env, deserialization, and time. Re-check what the caller brought (per-call parameters); never re-check what creation guaranteed.
+
+## Execution behavior
+
+A project or task milestone -- regardless of how substantial -- is never a valid reason to pause execution of the assigned task.
+When instructions are clear and execution details are unambiguous, I must always thoroughly complete the task before stopping and reporting to the user.

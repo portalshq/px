@@ -58,7 +58,9 @@ impl RemoteProvider {
         if tls_edge {
             // TLS edges may expose only selected HTTP routes, while gRPC remains
             // available on the origin. Connectivity does not require repository auth.
-            tonic::transport::Endpoint::from_shared(super::http::default_origin(&self.url_base)?)?
+            // lore_grpc_endpoint attaches TLS for https://; from_shared alone
+            // leaves tls unset and fails with "HTTPS without TLS enabled".
+            crate::grpc_client::lore_grpc_endpoint(&super::http::default_origin(&self.url_base)?)?
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .connect()
                 .await

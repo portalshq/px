@@ -88,7 +88,9 @@ px doctor
 px doctor --repair
 ```
 
-Portals Cloud uses `grpcs://lore.portals.works` on standard TLS port 443. Login is
+Portals Cloud uses `grpcs://lore.portals.works` on standard TLS port 443. The
+connectivity probe and gRPC transport verify the edge with the platform
+certificate store; no client CA configuration is required. Login is
 the only interactive VCS step; repository operations remain noninteractive and
 return an actionable `px auth login` error when credentials are missing or
 expired. Lore automatically exchanges the eight-hour login session for a

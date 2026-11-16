@@ -94,9 +94,34 @@ use std::time::Duration;
 use tonic::codegen::InterceptedService;
 use tonic::metadata::{BinaryMetadataValue, MetadataValue};
 use tonic::service::Interceptor;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 use crate::error::PxError;
+
+/// Build a tonic [`Endpoint`] for a Lore gRPC URL, enabling TLS when the
+/// scheme is `https`.
+///
+/// `Endpoint::from_shared` does **not** auto-configure TLS: in tonic 0.12 the
+/// `From<Uri>` conversion leaves `tls: None`, and connect fails with
+/// "Connecting to HTTPS without TLS enabled". TLS must be attached explicitly
+/// for `https://` endpoints. `http://` endpoints are left plain.
+pub(crate) fn lore_grpc_endpoint(endpoint_url: &str) -> Result<Endpoint, PxError> {
+    let endpoint = Endpoint::from_shared(endpoint_url.to_string())
+        .map_err(|e| PxError::GrpcError(format!("invalid gRPC endpoint '{endpoint_url}': {e}")))?;
+    if endpoint.uri().scheme_str() == Some("https") {
+        tracing::debug!(
+            endpoint = endpoint_url,
+            "enabling TLS with enabled certificate roots for gRPC endpoint"
+        );
+        endpoint
+            .tls_config(ClientTlsConfig::new().with_enabled_roots())
+            .map_err(|e| {
+                PxError::GrpcError(format!("TLS configuration error for '{endpoint_url}': {e}"))
+            })
+    } else {
+        Ok(endpoint)
+    }
+}
 
 // ===========================================================================
 // Auth interceptor
@@ -799,9 +824,49 @@ fn decode_fragment_payload(
 mod tests {
     use super::{
         FRAGMENT_PAYLOAD_FRAGMENTED, FragmentReference, LoreGrpcClient, RevisionTreeQuery,
-        decode_fragment_references, parent_tree_path,
+        decode_fragment_references, lore_grpc_endpoint, parent_tree_path,
     };
     use crate::grpc_client::proto_gen::lore::model::v1::RevisionIdentifier;
+    use std::time::Duration;
+
+    #[test]
+    fn endpoint_schemes_build_for_https_and_http() {
+        let https = lore_grpc_endpoint("https://lore.portals.works").expect("https endpoint");
+        assert_eq!(https.uri().scheme_str(), Some("https"));
+        let http = lore_grpc_endpoint("http://127.0.0.1:41337").expect("http endpoint");
+        assert_eq!(http.uri().scheme_str(), Some("http"));
+    }
+
+    #[test]
+    fn invalid_endpoint_url_is_rejected() {
+        let err = lore_grpc_endpoint("not a url").expect_err("invalid URL must fail");
+        assert!(err.to_string().contains("invalid gRPC endpoint"));
+    }
+
+    #[tokio::test]
+    async fn https_endpoint_connect_fails_as_transport_not_missing_tls() {
+        // Endpoint::from_shared leaves `tls` unset; connect then fails fast
+        // with "Connecting to HTTPS without TLS enabled" before any TCP dial.
+        // lore_grpc_endpoint attaches the TLS connector, so dialing an unused
+        // loopback port must surface a transport error, not the TLS message.
+        let endpoint = lore_grpc_endpoint("https://127.0.0.1:1").expect("endpoint");
+        let err = endpoint
+            .connect_timeout(Duration::from_millis(500))
+            .connect()
+            .await
+            .expect_err("unused port must refuse the connection");
+        let mut messages = err.to_string();
+        let mut source = std::error::Error::source(&err);
+        while let Some(cause) = source {
+            messages.push_str(": ");
+            messages.push_str(&cause.to_string());
+            source = cause.source();
+        }
+        assert!(
+            !messages.contains("without TLS enabled"),
+            "https endpoints must attach TLS config: {messages}"
+        );
+    }
 
     #[test]
     fn revision_tree_for_file_uses_a_parent_directory_and_one_level_walk() {
@@ -907,8 +972,8 @@ impl Builder {
 
         // In insecure mode, downgrade https:// → http:// to skip TLS
         // verification entirely (self-signed certs in development).
-        // In secure mode, Endpoint::from_shared auto-configures TLS with
-        // native roots for https:// URLs — no explicit tls_config needed.
+        // lore_grpc_endpoint attaches ClientTlsConfig for https:// URLs;
+        // from_shared alone leaves tls unset and fails at connect time.
         let effective_url = if self.insecure {
             endpoint_str
                 .strip_prefix("https://")
@@ -918,10 +983,7 @@ impl Builder {
             endpoint_str.clone()
         };
 
-        let channel = Endpoint::from_shared(effective_url)
-            .map_err(|e| {
-                PxError::GrpcError(format!("invalid gRPC endpoint '{endpoint_str}': {e}"))
-            })?
+        let channel = lore_grpc_endpoint(&effective_url)?
             .http2_keep_alive_interval(Duration::from_secs(30))
             .keep_alive_timeout(Duration::from_secs(20))
             .user_agent(concat!("px-core/", env!("CARGO_PKG_VERSION")))

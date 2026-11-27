@@ -252,6 +252,60 @@ fn select_http_token(
     Ok(selected)
 }
 
+/// Look up a remote repository's 32-hex id by `<server>/<repository>` without
+/// a local checkout. The authenticated call also makes Lore cache a
+/// repository-scoped credential for the signed-in identity, which
+/// [`resolve_repository_token`] then reads.
+pub fn remote_repository_id(server: &str, repository: &str) -> Result<String, PxError> {
+    crate::repo_config::validate_repository_name(repository)?;
+    let url = format!("{}/{repository}", server.trim_end_matches('/'));
+    let stdout = LoreProcessRunner::run(
+        ["repository", "info", &url, "--json", "--non-interactive"],
+        None,
+    )?;
+    let data = parse_lore_event_data(&stdout, "repositoryData")
+        .map_err(|e| PxError::VcsError(format!("failed to parse Lore repository info: {e}")))?;
+    let id = event_string(&data, "id")
+        .map_err(|e| PxError::VcsError(format!("failed to parse Lore repository info: {e}")))?;
+    validate_lower_hex(&id, 16, "repository ID")
+        .map_err(|e| PxError::VcsError(format!("failed to parse Lore repository info: {e}")))?;
+    Ok(id)
+}
+
+/// Resolve the signed-in Lore identity's repository-scoped token without a
+/// local checkout, applying the same identity/repository/domain/expiry checks
+/// as presigning. `Ok(None)` means no unexpired credential exists for the
+/// repository (run `px auth login`). The token must never be logged.
+pub fn resolve_repository_token(
+    repository_id: &str,
+    http_origin: &str,
+) -> Result<Option<String>, PxError> {
+    let identity = LoreProcessRunner::run(["auth", "info", "--json", "--non-interactive"], None)?;
+    let user = parse_lore_event_data(&identity, "authUserInfo")
+        .and_then(|data| event_string(&data, "id"))
+        .map_err(|_| PxError::VcsError("No active Lore identity; run px auth login".into()))?;
+    let tokens = LoreProcessRunner::run(
+        [
+            "auth",
+            "list",
+            "--with-token",
+            "--json",
+            "--non-interactive",
+        ],
+        None,
+    )
+    .map_err(|_| {
+        PxError::VcsError("Could not read Lore repository credentials; run px auth login".into())
+    })?;
+    select_http_token(
+        &tokens,
+        repository_id,
+        &user,
+        http_origin,
+        chrono::Utc::now().timestamp_millis().max(0) as u64,
+    )
+}
+
 fn event_string(data: &serde_json::Value, field: &str) -> Result<String, String> {
     data.get(field)
         .and_then(serde_json::Value::as_str)

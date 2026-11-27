@@ -176,6 +176,94 @@ impl Interceptor for GrpcAuthInterceptor {
 // LoreGrpcClient
 // ===========================================================================
 
+/// Kind of a repository tree entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeEntryKind {
+    Directory,
+    File,
+    Link,
+}
+
+impl TreeEntryKind {
+    fn from_proto(value: i32) -> Self {
+        use proto_gen::lore::thin_client::v1::NodeType;
+        match NodeType::try_from(value) {
+            Ok(NodeType::File) => Self::File,
+            Ok(NodeType::Link) => Self::Link,
+            _ => Self::Directory,
+        }
+    }
+}
+
+/// One entry of a repository tree listing. `content_address` is the Lore
+/// `<hash>-<context>` hex string used by Lore's HTTP content endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TreeEntry {
+    pub path: String,
+    pub kind: TreeEntryKind,
+    pub content_address: Option<String>,
+}
+
+impl TreeEntry {
+    fn from_node(node: proto_gen::lore::thin_client::v1::TreeNode) -> Self {
+        Self {
+            kind: TreeEntryKind::from_proto(node.node_type),
+            content_address: node
+                .address
+                .filter(|address| !address.hash.is_empty())
+                .map(|address| format_content_address(&address.hash, &address.context)),
+            path: node.path,
+        }
+    }
+}
+
+/// Tree entries resolved at one revision.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct TreeListing {
+    /// Hex signature of the resolved revision; empty for an empty repository.
+    pub tip_signature_hex: String,
+    pub entries: Vec<TreeEntry>,
+}
+
+/// One per-path change between two revisions.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TreeChange {
+    pub path: String,
+    pub path_from: Option<String>,
+    pub action: String,
+    pub kind: TreeEntryKind,
+    pub content_from: Option<String>,
+    pub content_to: Option<String>,
+}
+
+impl TreeChange {
+    fn from_change(change: proto_gen::lore::thin_client::v1::DiffChange) -> Self {
+        use proto_gen::lore::thin_client::v1::Action;
+        let action = match Action::try_from(change.action) {
+            Ok(Action::Add) => "add",
+            Ok(Action::Delete) => "delete",
+            Ok(Action::Move) => "move",
+            Ok(Action::Copy) => "copy",
+            _ => "keep",
+        };
+        let hex_or_none = |bytes: &[u8]| (!bytes.is_empty()).then(|| hex::encode(bytes));
+        Self {
+            path: change.path,
+            path_from: Some(change.path_from).filter(|from| !from.is_empty()),
+            action: action.to_string(),
+            kind: TreeEntryKind::from_proto(change.node_type),
+            content_from: hex_or_none(&change.content_from),
+            content_to: hex_or_none(&change.content_to),
+        }
+    }
+}
+
+/// Format a Lore content address the way Lore's HTTP content endpoint expects.
+pub fn format_content_address(hash: &[u8], context: &[u8]) -> String {
+    format!("{}-{}", hex::encode(hash), hex::encode(context))
+}
+
 /// A gRPC client for lore-server's [`RevisionService`].
 ///
 /// This client handles **only** lightweight metadata operations:
@@ -675,6 +763,84 @@ impl LoreGrpcClient {
             }
         }
         Ok(paths)
+    }
+
+    /// List the tree entries at or below `path_prefix` for a revision.
+    ///
+    /// `max_depth == Some(1)` yields only direct children, which is the
+    /// leaf-scoped read the repository viewer polls. A repository with no
+    /// committed revisions yields an empty listing with an empty signature.
+    pub async fn list_tree(
+        &self,
+        identifier: proto_gen::lore::model::v1::RevisionIdentifier,
+        path_prefix: Option<String>,
+        max_depth: Option<u32>,
+    ) -> Result<TreeListing, PxError> {
+        let mut tree = self.make_thin_client();
+        let response = tree
+            .revision_tree(RevisionTreeRequest {
+                query: Some(RevisionTreeQuery::Identifier(identifier)),
+                path_prefix: path_prefix.filter(|prefix| !prefix.is_empty()),
+                max_depth,
+            })
+            .await;
+        let mut stream = match response {
+            Ok(response) => response.into_inner(),
+            Err(status)
+                if status.code() == tonic::Code::InvalidArgument
+                    && status.message().contains("zeroed revision") =>
+            {
+                tracing::debug!("RevisionTree on repository without revisions; empty listing");
+                return Ok(TreeListing::default());
+            }
+            Err(status) => return Err(map_revision_tree_status(status)),
+        };
+        let mut listing = TreeListing::default();
+        while let Some(item) = stream.message().await.map_err(map_revision_tree_status)? {
+            match item.payload {
+                Some(
+                    proto_gen::lore::thin_client::v1::revision_tree_response::Payload::Header(
+                        header,
+                    ),
+                ) => listing.tip_signature_hex = hex::encode(&header.signature),
+                Some(proto_gen::lore::thin_client::v1::revision_tree_response::Payload::Node(
+                    node,
+                )) => listing.entries.push(TreeEntry::from_node(node)),
+                None => {}
+            }
+        }
+        Ok(listing)
+    }
+
+    /// Summarize per-path changes between two revisions identified by signature.
+    pub async fn diff_revisions(
+        &self,
+        from_signature: Vec<u8>,
+        to_signature: Vec<u8>,
+    ) -> Result<Vec<TreeChange>, PxError> {
+        use proto_gen::lore::thin_client::v1::revision_diff_request::{QueryFrom, QueryTo};
+        use proto_gen::lore::thin_client::v1::revision_diff_response::Payload;
+        let mut tree = self.make_thin_client();
+        let mut stream = tree
+            .revision_diff(proto_gen::lore::thin_client::v1::RevisionDiffRequest {
+                query_from: Some(QueryFrom::SignatureFrom(from_signature.into())),
+                query_to: Some(QueryTo::SignatureTo(to_signature.into())),
+                autoresolve: false,
+            })
+            .await
+            .map_err(|status| map_grpc_status("RevisionDiff", status))?
+            .into_inner();
+        let mut changes = Vec::new();
+        while let Some(item) = stream
+            .message()
+            .await
+            .map_err(|status| map_grpc_status("RevisionDiff", status))?
+        {
+            if let Some(Payload::Change(change)) = item.payload {
+                changes.push(TreeChange::from_change(change));
+            }
+        }
+        Ok(changes)
     }
 
     /// Look up a file's content address without downloading its payload.

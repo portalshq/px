@@ -620,6 +620,27 @@ impl LoreGrpcClient {
             })
     }
 
+    /// Look up a repository by its binary id.
+    pub async fn get_repository_by_id(
+        &self,
+        id: &[u8],
+    ) -> Result<proto_gen::lore::model::v1::Repository, PxError> {
+        let mut client = self.make_repository_client();
+        client
+            .repository_get(RepositoryGetRequest {
+                query: Some(
+                    proto_gen::lore::repository::v1::repository_get_request::Query::Id(
+                        id.to_vec().into(),
+                    ),
+                ),
+            })
+            .await
+            .map_err(|status| map_grpc_status("RepositoryGet", status))?
+            .into_inner()
+            .repository
+            .ok_or_else(|| PxError::GrpcError("RepositoryGet returned no repository".to_string()))
+    }
+
     /// Return names of repositories visible to the current identity.
     pub async fn list_repositories(&self) -> Result<Vec<String>, PxError> {
         let mut client = self.make_repository_client();

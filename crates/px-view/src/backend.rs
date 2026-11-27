@@ -227,6 +227,14 @@ impl ServiceAccountAccess {
     }
 }
 
+/// Whether `value` is a Lore repository id (32 lowercase hex characters).
+pub fn is_repository_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Remaining validity of a token expiring at `expires_at` (epoch seconds or
 /// milliseconds), minus a safety margin; never less than five seconds.
 pub fn lifetime_until(expires_at: i64) -> Duration {
@@ -246,11 +254,17 @@ pub fn lifetime_until(expires_at: i64) -> Duration {
 impl AccessResolver for ServiceAccountAccess {
     async fn resolve(&self, repo: &str) -> Result<RepoAccess, ViewError> {
         let user_token = self.user_token().await?;
-        let repository = self
-            .lore_client(&user_token)?
-            .get_repository_by_name(repo)
-            .await?;
-        let id_hex = hex::encode(&repository.id);
+        // Cloud callers address repositories by id; the gateway token
+        // exchange below is what authorizes access to that id.
+        let id_hex = if is_repository_id(repo) {
+            repo.to_string()
+        } else {
+            let repository = self
+                .lore_client(&user_token)?
+                .get_repository_by_name(repo)
+                .await?;
+            hex::encode(&repository.id)
+        };
         let scoped = self.gateway.repository_token(&user_token, &id_hex).await?;
         Ok(RepoAccess {
             id_hex,
@@ -334,7 +348,6 @@ impl LoreRepoBackend {
     async fn branch_identifier(
         &self,
         cached: &CachedRepo,
-        repo: &str,
         branch: &str,
     ) -> Result<
         (
@@ -345,7 +358,9 @@ impl LoreRepoBackend {
         ViewError,
     > {
         let name = if branch.is_empty() {
-            let repository = cached.client.get_repository_by_name(repo).await?;
+            let id = hex::decode(&cached.access.id_hex)
+                .map_err(|_| ViewError::Upstream("repository id is not hex".into()))?;
+            let repository = cached.client.get_repository_by_id(&id).await?;
             if repository.default_branch_name.is_empty() {
                 "main".to_string()
             } else {
@@ -406,7 +421,7 @@ impl RepoBackend for LoreRepoBackend {
 
     async fn head(&self, repo: &str, branch: &str) -> Result<HeadInfo, ViewError> {
         let cached = self.repo(repo).await?;
-        let (name, _, latest) = self.branch_identifier(&cached, repo, branch).await?;
+        let (name, _, latest) = self.branch_identifier(&cached, branch).await?;
         Ok(HeadInfo {
             branch: name,
             tip: hex::encode(latest),
@@ -423,7 +438,7 @@ impl RepoBackend for LoreRepoBackend {
         validate_tree_path(path)?;
         let depth = depth.clamp(1, MAX_TREE_DEPTH);
         let cached = self.repo(repo).await?;
-        let (_, identifier, _) = self.branch_identifier(&cached, repo, branch).await?;
+        let (_, identifier, _) = self.branch_identifier(&cached, branch).await?;
         Ok(cached
             .client
             .list_tree(identifier, Some(path.to_string()), Some(depth))
@@ -432,7 +447,7 @@ impl RepoBackend for LoreRepoBackend {
 
     async fn history(&self, repo: &str, branch: &str) -> Result<Vec<RevisionSummary>, ViewError> {
         let cached = self.repo(repo).await?;
-        let (_, identifier, _) = self.branch_identifier(&cached, repo, branch).await?;
+        let (_, identifier, _) = self.branch_identifier(&cached, branch).await?;
         let items: Vec<_> = cached
             .client
             .list_revisions(identifier)
@@ -545,6 +560,14 @@ mod tests {
         let millis = lifetime_until(future_seconds * 1000).as_secs();
         assert!((3560..=3600).contains(&seconds), "{seconds}");
         assert!((3560..=3600).contains(&millis), "{millis}");
+    }
+
+    #[test]
+    fn repository_ids_are_32_lowercase_hex() {
+        assert!(is_repository_id("0194b726b34e72b0b45550b88a967076"));
+        assert!(!is_repository_id("0194B726B34E72B0B45550B88A967076"));
+        assert!(!is_repository_id("my-repo"));
+        assert!(!is_repository_id("0194b726"));
     }
 
     #[test]

@@ -24,6 +24,7 @@ workflow-e2e = []
 [dependencies]
 px-core = { workspace = true }
 px-plugin = { path = "../px-plugin", version = "0.10" }
+px-view = { path = "../px-view", version = "0.10" }
 schemars = { workspace = true }
 jsonschema = { workspace = true }
 clap = { workspace = true }

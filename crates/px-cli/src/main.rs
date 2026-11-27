@@ -45,6 +45,7 @@ mod feedback_cmd;
 mod license_cmd;
 mod plugin_cmd;
 mod record_cmd;
+mod view_cmd;
 
 /// Expand a path, resolving a leading `~` to the user's home directory.
 /// Supports both Unix (HOME) and Windows (USERPROFILE) environments.
@@ -199,6 +200,11 @@ fn run_cli() -> Result<()> {
     let result = match cli.command {
         Commands::Plugin { cmd } => plugin_cmd::run(&base_dir, cmd),
         Commands::Auth { cmd } => cmd_auth(cmd, &base_dir),
+        Commands::View {
+            repos,
+            port,
+            no_browser,
+        } => view_cmd::run(&base_dir, repos, port, no_browser),
         Commands::Init {
             repository,
             provider,

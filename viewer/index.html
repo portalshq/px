@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>px viewer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">px</span>
+    <label class="field">
+      <span class="sr-only">Repository</span>
+      <select id="repo-select" aria-label="Repository"></select>
+    </label>
+    <label class="field">
+      <span class="sr-only">Branch</span>
+      <select id="branch-select" aria-label="Branch"></select>
+    </label>
+    <nav id="breadcrumb" class="breadcrumb" aria-label="Current location"></nav>
+    <span id="status" class="status" role="status" aria-live="polite">Connecting…</span>
+  </header>
+  <main class="layout">
+    <section id="browser" class="pane" aria-label="Files">
+      <div id="empty" class="empty" hidden></div>
+      <table id="listing" class="listing" hidden>
+        <thead><tr><th>Name</th><th>Kind</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section id="preview" class="pane preview" aria-label="Preview" hidden></section>
+    <aside id="changes" class="pane changes" aria-label="Recent changes">
+      <h2>Changes in this location</h2>
+      <p id="changes-empty" class="muted">Watching for new revisions…</p>
+      <ol id="changes-list"></ol>
+    </aside>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

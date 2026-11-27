@@ -440,6 +440,21 @@ esac
     ;;
 esac
 ;;
+(view)
+_arguments "${_arguments_options[@]}" : \
+'*--repo=[Repository to list in addition to local PX repositories]:REPOS:_default' \
+'--port=[Port to bind on 127.0.0.1 (0 chooses a free port)]:PORT:_default' \
+'-d+[Base directory for repository repositories. Defaults to \$PX_DIR, or ~/.px if unset]:BASE_DIR:_files' \
+'--base-dir=[Base directory for repository repositories. Defaults to \$PX_DIR, or ~/.px if unset]:BASE_DIR:_files' \
+'--no-browser[Print the viewer URL without opening a browser]' \
+'-v[Enable verbose debug logging]' \
+'--verbose[Enable verbose debug logging]' \
+'(--local)--remote[Resolve repository reads through the configured Lore server (the default)]' \
+'(--remote)--local[Resolve repository reads from an explicitly checked-out local working tree]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+&& ret=0
+;;
 (install)
 _arguments "${_arguments_options[@]}" : \
 '-d+[Base directory for repository repositories. Defaults to \$PX_DIR, or ~/.px if unset]:BASE_DIR:_files' \
@@ -1384,6 +1399,10 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(view)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (install)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1619,6 +1638,7 @@ _px_commands() {
 'plugin:Manage PX plugins' \
 'license:Manage offline plugin entitlement tokens' \
 'auth:Manage secure authentication for the configured Lore provider' \
+'view:Browse repositories and preview assets in your browser' \
 'install:Install required dependencies' \
 'init:Initialize a repository repository and/or configure the backend provider' \
 'configure:Configure version-control backend' \
@@ -1863,6 +1883,7 @@ _px__subcmd__help_commands() {
 'plugin:Manage PX plugins' \
 'license:Manage offline plugin entitlement tokens' \
 'auth:Manage secure authentication for the configured Lore provider' \
+'view:Browse repositories and preview assets in your browser' \
 'install:Install required dependencies' \
 'init:Initialize a repository repository and/or configure the backend provider' \
 'configure:Configure version-control backend' \
@@ -2242,6 +2263,11 @@ _px__subcmd__help__subcmd__verify_commands() {
     local commands; commands=()
     _describe -t commands 'px help verify commands' commands "$@"
 }
+(( $+functions[_px__subcmd__help__subcmd__view_commands] )) ||
+_px__subcmd__help__subcmd__view_commands() {
+    local commands; commands=()
+    _describe -t commands 'px help view commands' commands "$@"
+}
 (( $+functions[_px__subcmd__history_commands] )) ||
 _px__subcmd__history_commands() {
     local commands; commands=()
@@ -2612,6 +2638,11 @@ _px__subcmd__validate_commands() {
 _px__subcmd__verify_commands() {
     local commands; commands=()
     _describe -t commands 'px verify commands' commands "$@"
+}
+(( $+functions[_px__subcmd__view_commands] )) ||
+_px__subcmd__view_commands() {
+    local commands; commands=()
+    _describe -t commands 'px view commands' commands "$@"
 }
 
 _px_uri_candidates() {

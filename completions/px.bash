@@ -130,6 +130,9 @@ _px_generated() {
             px,verify)
                 cmd="px__subcmd__verify"
                 ;;
+            px,view)
+                cmd="px__subcmd__view"
+                ;;
             px__subcmd__auth,help)
                 cmd="px__subcmd__auth__subcmd__help"
                 ;;
@@ -309,6 +312,9 @@ _px_generated() {
                 ;;
             px__subcmd__help,verify)
                 cmd="px__subcmd__help__subcmd__verify"
+                ;;
+            px__subcmd__help,view)
+                cmd="px__subcmd__help__subcmd__view"
                 ;;
             px__subcmd__help__subcmd__auth,login)
                 cmd="px__subcmd__help__subcmd__auth__subcmd__login"
@@ -509,7 +515,7 @@ _px_generated() {
 
     case "${cmd}" in
         px)
-            opts="-d -v -h -V --base-dir --verbose --remote --local --help --version plugin license auth install init configure choose backend doctor status sync create resolve presign query commit record record-feedback history list branch set unset add revert pull push remote sign verify switch head validate schema diff merge content-hash help"
+            opts="-d -v -h -V --base-dir --verbose --remote --local --help --version plugin license auth view install init configure choose backend doctor status sync create resolve presign query commit record record-feedback history list branch set unset add revert pull push remote sign verify switch head validate schema diff merge content-hash help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1291,7 +1297,7 @@ _px_generated() {
             return 0
             ;;
         px__subcmd__help)
-            opts="plugin license auth install init configure choose backend doctor status sync create resolve presign query commit record record-feedback history list branch set unset add revert pull push remote sign verify switch head validate schema diff merge content-hash help"
+            opts="plugin license auth view install init configure choose backend doctor status sync create resolve presign query commit record record-feedback history list branch set unset add revert pull push remote sign verify switch head validate schema diff merge content-hash help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2159,6 +2165,20 @@ _px_generated() {
             return 0
             ;;
         px__subcmd__help__subcmd__verify)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        px__subcmd__help__subcmd__view)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -3647,6 +3667,36 @@ _px_generated() {
                 return 0
             fi
             case "${prev}" in
+                --base-dir)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -d)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        px__subcmd__view)
+            opts="-d -v -h --repo --port --no-browser --base-dir --verbose --remote --local --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --repo)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --port)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --base-dir)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

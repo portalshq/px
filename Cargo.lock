@@ -2023,6 +2023,7 @@ dependencies = [
  "portalshq-px",
  "predicates",
  "px-plugin",
+ "px-view",
  "rand 0.8.7",
  "reqwest",
  "schemars",
@@ -2356,6 +2357,33 @@ dependencies = [
  "portalshq-px",
  "serde_yaml",
  "tempfile",
+]
+
+[[package]]
+name = "px-view"
+version = "0.10.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum 0.8.9",
+ "blake3",
+ "bytes",
+ "clap",
+ "hex",
+ "http-body-util",
+ "portalshq-px",
+ "prost",
+ "rand 0.9.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tonic",
+ "tower 0.5.3",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

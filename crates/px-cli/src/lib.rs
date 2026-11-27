@@ -279,6 +279,30 @@ pub enum Commands {
         cmd: AuthCmd,
     },
 
+    /// Browse repositories and preview assets in your browser.
+    ///
+    /// Starts a local, read-only viewer on 127.0.0.1 that uses your signed-in
+    /// Lore identity (`px auth login`) and opens it in your browser. The
+    /// viewer polls only the file or directory you are looking at and shows
+    /// new revisions as they arrive. Press Ctrl+C to stop it.
+    ///
+    /// Hidden from the command index and MCP tool list because it is a
+    /// long-running human-facing server; it is documented in the README.
+    #[command(hide = true)]
+    View {
+        /// Repository to list in addition to local PX repositories.
+        #[arg(long = "repo")]
+        repos: Vec<String>,
+
+        /// Port to bind on 127.0.0.1 (0 chooses a free port).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+
+        /// Print the viewer URL without opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+
     /// Install required dependencies.
     Install {
         /// Target to install: "lore", "mcp", or "uv".

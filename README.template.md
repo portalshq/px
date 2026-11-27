@@ -51,6 +51,10 @@ The development-side training plugin is maintained separately from PX. Training 
 
 ---
 
+{{include docs/authored/usage/viewer.md}}
+
+---
+
 {{include docs/generated/command-index.md}}
 
 ---

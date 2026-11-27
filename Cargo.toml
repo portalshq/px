@@ -7,6 +7,7 @@ members = [
     "crates/px-mcp-server",
     "crates/px-docgen",
     "crates/px-server",
+    "crates/px-view",
     "crates/px-test-utils",
     "crates/narrativeengine",
     "python/px-sdk",

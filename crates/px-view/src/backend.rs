@@ -125,42 +125,84 @@ fn http_origin_from_remote(remote: &str) -> Result<String, ViewError> {
 }
 
 /// Local mode: the signed-in Lore identity (`px auth login`) supplies tokens.
+/// When the repository lives on a hosted portal, a denial triggers the portal
+/// link handshake once — granting access through the account — before the
+/// credential lookup retries.
 pub struct LocalAccess {
     pub px_home: PathBuf,
     pub extra_repos: Vec<String>,
+    linked: Mutex<HashMap<String, ()>>,
+}
+
+fn resolve_repo_access(repo: &str, server: &str) -> Result<RepoAccess, ViewError> {
+    let id_hex = px_core::vcs_lore::remote_repository_id(server, repo)?;
+    let http_origin = http_origin_from_remote(server)?;
+    let token = px_core::vcs_lore::resolve_repository_token(&id_hex, &http_origin)?;
+    if token.is_none() {
+        return Err(ViewError::Forbidden(
+            "No Lore credential for this repository; run `px auth login`".into(),
+        ));
+    }
+    tracing::debug!(repo, id = id_hex, "resolved local repository access");
+    Ok(RepoAccess {
+        grpc_endpoint: grpc_endpoint_from_remote(server)?,
+        http_origin,
+        id_hex,
+        token,
+        valid_until: Instant::now() + Duration::from_secs(45),
+    })
 }
 
 #[async_trait]
 impl AccessResolver for LocalAccess {
     async fn resolve(&self, repo: &str) -> Result<RepoAccess, ViewError> {
-        let px_home = self.px_home.clone();
         let repo = repo.to_string();
-        tokio::task::spawn_blocking(move || {
-            let default_server = px_core::vcs_lore::LoreBackend::configured_server_url(&px_home);
-            let server = px_core::repo_config::repository_server(
-                &px_home.join(&repo),
-                &repo,
-                &default_server,
-            )?;
-            let id_hex = px_core::vcs_lore::remote_repository_id(&server, &repo)?;
-            let http_origin = http_origin_from_remote(&server)?;
-            let token = px_core::vcs_lore::resolve_repository_token(&id_hex, &http_origin)?;
-            if token.is_none() {
-                return Err(ViewError::Forbidden(
-                    "No Lore credential for this repository; run `px auth login`".into(),
-                ));
-            }
-            tracing::debug!(repo, id = id_hex, "resolved local repository access");
-            Ok(RepoAccess {
-                grpc_endpoint: grpc_endpoint_from_remote(&server)?,
-                http_origin,
-                id_hex,
-                token,
-                valid_until: Instant::now() + Duration::from_secs(45),
+        let server = {
+            let px_home = self.px_home.clone();
+            let repo = repo.clone();
+            tokio::task::spawn_blocking(move || {
+                let default_server =
+                    px_core::vcs_lore::LoreBackend::configured_server_url(&px_home);
+                px_core::repo_config::repository_server(
+                    &px_home.join(&repo),
+                    &repo,
+                    &default_server,
+                )
             })
-        })
+        }
         .await
-        .map_err(|e| ViewError::Upstream(format!("credential lookup failed: {e}")))?
+        .map_err(|e| ViewError::Upstream(format!("credential lookup failed: {e}")))??;
+        let attempt = {
+            let repo = repo.clone();
+            let server = server.clone();
+            tokio::task::spawn_blocking(move || resolve_repo_access(&repo, &server))
+        }
+        .await
+        .map_err(|e| ViewError::Upstream(format!("credential lookup failed: {e}")))?;
+        match attempt {
+            Ok(access) => Ok(access),
+            Err(error) => {
+                if px_core::portal_link::portal_origin_for_remote(&server).is_none() {
+                    return Err(error);
+                }
+                // One link attempt per repo per process; the portal reconciles
+                // account access as a side effect of the verified token.
+                let mut linked = self.linked.lock().await;
+                if linked.insert(repo.clone(), ()).is_some() {
+                    return Err(error);
+                }
+                drop(linked);
+                let outcome = px_core::portal_link::reconcile_for_remote(&server).await;
+                tracing::debug!(?outcome, repo, "portal link after repository denial");
+                let retry = {
+                    let repo = repo.clone();
+                    tokio::task::spawn_blocking(move || resolve_repo_access(&repo, &server))
+                }
+                .await
+                .map_err(|e| ViewError::Upstream(format!("credential lookup failed: {e}")))?;
+                retry.map_err(|_| error)
+            }
+        }
     }
 
     async fn repo_names(&self) -> Result<Vec<String>, ViewError> {
@@ -315,6 +357,7 @@ impl LoreRepoBackend {
         Self::new(Arc::new(LocalAccess {
             px_home,
             extra_repos,
+            linked: Mutex::new(HashMap::new()),
         }))
     }
 

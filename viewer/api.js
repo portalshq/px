@@ -64,6 +64,7 @@ const PREVIEW_BY_EXTENSION = {
   audio: ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'flac'],
   text: ['txt', 'md', 'yaml', 'yml', 'toml', 'json', 'csv', 'log', 'rs', 'ts', 'tsx', 'js', 'jsx', 'py', 'sh', 'css', 'xml', 'srt', 'vtt', 'ini', 'cfg'],
   model: ['glb', 'gltf'],
+  splat: ['splat', 'ply'],
 };
 
 export function previewKind(name) {

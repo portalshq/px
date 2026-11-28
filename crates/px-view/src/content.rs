@@ -57,6 +57,7 @@ pub fn classify(name: &str) -> (&'static str, Preview) {
         "flac" => ("audio/flac", Preview::Audio),
         "glb" => ("model/gltf-binary", Preview::Model),
         "gltf" => ("model/gltf+json", Preview::Model),
+        "splat" | "ply" => ("application/octet-stream", Preview::Model),
         "txt" | "md" | "yaml" | "yml" | "toml" | "json" | "csv" | "log" | "rs" | "ts" | "tsx"
         | "js" | "jsx" | "py" | "sh" | "css" | "xml" | "srt" | "vtt" | "ini" | "cfg" => {
             ("text/plain; charset=utf-8", Preview::Text)

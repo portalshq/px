@@ -1589,15 +1589,64 @@ fn cmd_status(base_dir: &Path, repository: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Whether a failure looks like a repository access denial — the shape that
+/// the portal link handshake can heal when access was granted through the
+/// account but not yet reconciled to this identity.
+fn error_suggests_denied_access(error: &anyhow::Error) -> bool {
+    let chain = format!("{error:#}").to_lowercase();
+    [
+        "forbidden",
+        "permission denied",
+        "unauthorized",
+        "access denied",
+        "not authorized",
+        "http 401",
+        "http 403",
+        "status 401",
+        "status 403",
+    ]
+    .iter()
+    .any(|needle| chain.contains(needle))
+}
+
 fn cmd_sync(base_dir: &Path, repository: &str, skip_missing: bool, force: bool) -> Result<()> {
     // Keep sync consistent with `px pull`: reconcile manifests only, then
     // publish any local commits. Representation blobs stay on the server.
-    cmd_pull(base_dir, repository, skip_missing).context("failed to sync manifests from remote")?;
-    let repo = open_repo(base_dir, repository)?;
-    repo.push(None, None, force)
-        .context("failed to push local changes during sync")?;
-    emit_action(format!("✓ Synced '{repository}'."));
-    Ok(())
+    let run = |base_dir: &Path| -> Result<()> {
+        cmd_pull(base_dir, repository, skip_missing)
+            .context("failed to sync manifests from remote")?;
+        let repo = open_repo(base_dir, repository)?;
+        repo.push(None, None, force)
+            .context("failed to push local changes during sync")?;
+        Ok(())
+    };
+    match run(base_dir) {
+        Ok(()) => {
+            emit_action(format!("✓ Synced '{repository}'."));
+            Ok(())
+        }
+        Err(error) => {
+            if !error_suggests_denied_access(&error) {
+                return Err(error);
+            }
+            // Repository access granted through the Portals account reconciles
+            // via the link handshake; on a hosted remote, link once and retry.
+            let server = px_core::repo_config::repository_server(
+                &base_dir.join(repository),
+                repository,
+                &LoreBackend::configured_server_url(base_dir),
+            )?;
+            let outcome = get_tokio_runtime()
+                .block_on(px_core::portal_link::reconcile_for_remote(&server))?;
+            if outcome != px_core::portal_link::LinkOutcome::Linked {
+                return Err(error);
+            }
+            tracing::debug!(repository, "portal link succeeded; retrying sync");
+            run(base_dir)?;
+            emit_action(format!("✓ Synced '{repository}'."));
+            Ok(())
+        }
+    }
 }
 
 /// Get or create a shared tokio runtime for async operations

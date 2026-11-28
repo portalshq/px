@@ -306,6 +306,36 @@ pub fn resolve_repository_token(
     )
 }
 
+/// Resolve the signed-in Lore identity's broad (identity-level) token without
+/// a repository scope. This is the credential a Portals account `identity/link`
+/// endpoint can verify to learn the caller's gateway subject. `Ok(None)` means
+/// no unexpired identity credential exists (run `px auth login`).
+/// The token must never be logged.
+pub fn resolve_identity_token(http_origin: &str) -> Result<Option<String>, PxError> {
+    let identity = LoreProcessRunner::run(["auth", "info", "--json", "--non-interactive"], None)?;
+    let user = parse_lore_event_data(&identity, "authUserInfo")
+        .and_then(|data| event_string(&data, "id"))
+        .map_err(|_| PxError::VcsError("No active Lore identity; run px auth login".into()))?;
+    let tokens = LoreProcessRunner::run(
+        [
+            "auth",
+            "list",
+            "--with-token",
+            "--json",
+            "--non-interactive",
+        ],
+        None,
+    )
+    .map_err(|_| PxError::VcsError("Could not read Lore credentials; run px auth login".into()))?;
+    select_http_token(
+        &tokens,
+        "",
+        &user,
+        http_origin,
+        chrono::Utc::now().timestamp_millis().max(0) as u64,
+    )
+}
+
 fn event_string(data: &serde_json::Value, field: &str) -> Result<String, String> {
     data.get(field)
         .and_then(serde_json::Value::as_str)

@@ -684,13 +684,17 @@ px view --repo my-repo --no-browser
 
 The viewer runs on `127.0.0.1` and uses your signed-in Lore identity, so it can only show repositories you already have access to. Open the printed link (it contains a private session code) and keep it to yourself; closing `px view` ends the session.
 
+Run `px view` inside a checkout (`<px home>/<repo>/...`) and the viewer opens on that repository instead of the first one listed.
+
 What you can do:
 
-- Browse directories and open files. Images, video, audio, and text/code files preview in place. Other file types, including HTML and SVG, are download-only for safety.
+- Browse directories and open files. Images, video, audio, 3D models (`glb`, `gltf`, `splat`, `ply`), and text/code files preview in place. Other file types, including HTML and SVG, are download-only for safety. 3D previews load their renderer from a CDN on first use, so they need an internet connection; without one the file stays downloadable.
 - Watch for changes. The viewer checks only the file or directory you are looking at and shows new revisions, with the paths that changed in that location, as they arrive.
 - Switch branches and repositories from the header.
 
 The same viewer is available inside your Portals Cloud account for repositories linked to a project, using your account permissions instead of a local sign-in.
+
+When your repositories live on the hosted Lore server (`lore.portals.works`), `px auth login` also links your Lore identity to your Portals account, so repository access granted to your team reconciles automatically — no separate web sign-in is needed. If a repository denies access, the viewer performs the same link once and retries.
 
 ### Self-hosting the cloud API
 

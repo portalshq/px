@@ -15,6 +15,7 @@ pub mod manifest;
 pub mod merge;
 pub mod mutation;
 pub mod permission_gate;
+pub mod portal_link;
 pub mod provider;
 pub mod query;
 pub mod repo_service;

@@ -520,12 +520,12 @@ fn cmd_auth(cmd: AuthCmd, base_dir: &Path) -> Result<()> {
                 })?;
                 (api_key_login_args(remote.clone()), Some(token))
             } else {
-                (interactive_login_args(remote, no_browser), None)
+                (interactive_login_args(remote.clone(), no_browser), None)
             }
         }
         // `list` deliberately omits --with-token.
         AuthCmd::Status => (vec!["auth".into(), "list".into()], None),
-        AuthCmd::Logout => (logout_args(remote), None),
+        AuthCmd::Logout => (logout_args(remote.clone()), None),
     };
     let operation = args.get(1).map(String::as_str).unwrap_or("unknown");
     let binary = px_core::vcs_lore::LoreProcessRunner::binary();
@@ -555,6 +555,9 @@ fn cmd_auth(cmd: AuthCmd, base_dir: &Path) -> Result<()> {
         .context("failed while waiting for Lore authentication")?;
 
     if status.success() {
+        if operation == "login" {
+            link_identity_after_login(&remote);
+        }
         return Ok(());
     }
 
@@ -562,6 +565,25 @@ fn cmd_auth(cmd: AuthCmd, base_dir: &Path) -> Result<()> {
         "Lore authentication failed (exit {}); run `px auth login` in an interactive terminal and retry",
         status.code().unwrap_or(-1)
     )
+}
+
+/// Best-effort link to the hosting Portals portal so repository access granted
+/// through the account reconciles to this identity without a web sign-in.
+/// Only hosted remotes (`lore.<domain>`) participate; failures stay silent so
+/// a missing portal never breaks `px auth login`.
+fn link_identity_after_login(remote: &str) {
+    let outcome = get_tokio_runtime().block_on(px_core::portal_link::reconcile_for_remote(remote));
+    match outcome {
+        Ok(px_core::portal_link::LinkOutcome::Linked) => {
+            emit("✓ Linked identity to your Portals account for repository access.");
+        }
+        Ok(outcome) => {
+            tracing::debug!(?outcome, remote, "portal identity link did not apply");
+        }
+        Err(error) => {
+            tracing::debug!(%error, remote, "portal identity link failed");
+        }
+    }
 }
 
 #[cfg(test)]
